@@ -8,7 +8,7 @@ import httpx
 import mcp.types
 from mcp import ClientSession, stdio_client, StdioServerParameters
 from mcp.client.sse import sse_client
-from mcp.client.streamable_http import streamable_http_client
+from mcp.client.streamable_http import streamablehttp_client
 from pydantic import Field, BaseModel, PrivateAttr
 
 from ._config import StdioMCPConfig, HttpMCPConfig
@@ -170,7 +170,7 @@ class MCPClient(BaseModel):
         ``StdioServerParameters`` carry process-launch details that are
         cheap to bind upfront. HTTP transports are built lazily inside
         :meth:`connect` (or per-call inside :meth:`_get_client_gen` for
-        stateless mode), since each ``streamable_http_client`` /
+        stateless mode), since each ``streamablehttp_client`` /
         ``sse_client`` is a one-shot context manager.
         """
         if self.mcp_config.type == "stdio_mcp":
@@ -207,7 +207,7 @@ class MCPClient(BaseModel):
                 headers=config.headers,
                 timeout=config.timeout,
             )
-        return streamable_http_client(
+        return streamablehttp_client(
             url=config.url,
             http_client=http_client,
         )

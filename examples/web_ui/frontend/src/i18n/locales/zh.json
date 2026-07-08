@@ -536,9 +536,15 @@
 			"emptyTitle": "暂无规则",
 			"emptyDescription": "允许 / 拒绝 / 询问规则会在添加后显示在这里。"
 		},
+		"workspace": {
+			"title": "工作区",
+			"searchPlaceholder": "搜索文件",
+			"emptyTitle": "暂无文件",
+			"emptyDescription": "智能体创建的文件会显示在这里。"
+		},
 		"search": {
 			"emptyTitle": "无结果",
-			"emptyDescription": "没有匹配 “{{query}}” 的结果。"
+			"emptyDescription": "没有匹配 \"{{query}}\" 的结果。"
 		},
 		"loading": "加载中…"
 	},

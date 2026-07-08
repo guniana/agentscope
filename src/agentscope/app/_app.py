@@ -34,9 +34,11 @@ from .._version import __version__
 if TYPE_CHECKING:
     from fastapi import FastAPI
     from fastapi.middleware import Middleware as FastAPIMiddleware
+    from ._opencode import OpenCodeBridgeConfig
 else:
     FastAPI = Any
     FastAPIMiddleware = Any
+    OpenCodeBridgeConfig = Any
 
 
 def create_app(
@@ -55,6 +57,7 @@ def create_app(
     extra_agent_tools: AgentToolFactory | None = None,
     custom_subagent_templates: list[SubAgentTemplate] | None = None,
     custom_agent_cls: Type[Agent] | None = None,
+    opencode_config: OpenCodeBridgeConfig | None = None,
     title: str = "AgentScope",
     version: str = __version__,
 ) -> FastAPI:
@@ -178,6 +181,15 @@ def create_app(
             A custom :class:`~agentscope.agent.Agent` subclass to use
             when assembling agents.  When ``None`` (default), the
             built-in :class:`~agentscope.agent.Agent` is used.
+        opencode_config (`OpenCodeBridgeConfig | None`, optional):
+            Configuration for the OpenCode A2A Bridge. When provided,
+            the :class:`~agentscope.app._opencode.OpenCodeA2ABridge`
+            middleware is automatically added to the app, and an
+            :class:`~agentscope.app._opencode.OpenCodeRuntimeManager`
+            is created, stored on ``app.state.opencode_runtime``, and
+            lifecycle-managed by the app lifespan (started on app
+            startup, recycled on shutdown).  ``None`` (default) disables
+            the OpenCode Bridge entirely.
         title (`str`, defaults to ``"AgentScope"``):
             OpenAPI title shown in the docs UI.
         version (`str`, defaults to the package version):
@@ -241,6 +253,31 @@ def create_app(
             f"Duplicate sub_agent_template type(s): {duplicates}",
         )
     app.state.custom_subagent_templates = {t.type: t for t in templates}
+
+    # OpenCode Bridge — create RuntimeManager and add middleware
+    if opencode_config is not None:
+        from fastapi.middleware import Middleware
+
+        from ._opencode import OpenCodeA2ABridge, OpenCodeRuntimeManager
+
+        runtime_mgr = OpenCodeRuntimeManager(opencode_config)
+        app.state.opencode_runtime = runtime_mgr
+        app.state.opencode_config = opencode_config
+        if extra_middlewares is None:
+            extra_middlewares = []
+        # Insert at position 0 so that user-supplied middlewares (e.g.
+        # CORSMiddleware) are added AFTER the Bridge via add_middleware,
+        # making them the outermost layer.  This ensures CORS headers
+        # are present on all responses, including Bridge-handled routes.
+        extra_middlewares.insert(
+            0,
+            Middleware(
+                OpenCodeA2ABridge,
+                config=opencode_config,
+                message_bus=message_bus,
+                runtime_manager=runtime_mgr,
+            ),
+        )
 
     # Built-in routers
     for router in (

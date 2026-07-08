@@ -1,0 +1,44 @@
+# Dockerfile for AgentScope service with OpenCode Bridge
+#
+# Build:
+#   docker build -f Dockerfile.opencode -t agentscope-opencode .
+#
+# Run (see docker-compose.opencode.yml):
+#   docker compose -f docker-compose.opencode.yml up -d
+
+FROM python:3.11-slim
+
+# Install system dependencies
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      build-essential \
+      curl \
+      ca-certificates \
+      ripgrep \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Install Python dependencies
+COPY pyproject.toml /app/pyproject.toml
+RUN pip install --no-cache-dir -e ".[service,storage,rag]"
+
+# Copy application code
+COPY src/ /app/src/
+COPY run_server.py /app/run_server.py
+
+# Create workspace and log directories
+RUN mkdir -p /app/workspaces/opencode /app/logs/opencode-audit
+
+# Expose AgentScope service port (8080 to avoid conflict with a2a on 8000)
+EXPOSE 8080
+
+# Environment defaults (overridden by docker-compose)
+ENV REDIS_HOST=redis \
+    REDIS_PORT=6379 \
+    OPENCODE_SERVE_HOST=opencode \
+    OPENCODE_SERVE_PORT=4096 \
+    A2A_HOST=opencode-a2a \
+    A2A_PORT=8000
+
+CMD ["python", "run_server.py"]

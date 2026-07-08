@@ -1,0 +1,122 @@
+# -*- coding: utf-8 -*-
+"""OpenCode Bridge configuration model."""
+from pydantic import BaseModel, Field
+
+
+class OpenCodeBridgeConfig(BaseModel):
+    """Configuration for the OpenCode A2A Bridge.
+
+    All fields have sensible defaults for local development.
+    Override via environment variables or direct construction.
+    """
+
+    # --- opencode serve ---
+    opencode_serve_host: str = Field(
+        default="127.0.0.1",
+        description="Host for the opencode serve process.",
+    )
+    opencode_serve_port: int = Field(
+        default=4096,
+        description="Port for the opencode serve process.",
+    )
+    opencode_serve_log_level: str = Field(
+        default="info",
+        description="Log level for opencode serve.",
+    )
+
+    # --- opencode-a2a adapter ---
+    a2a_host: str = Field(
+        default="127.0.0.1",
+        description="Bind host for opencode-a2a adapter.",
+    )
+    a2a_port: int = Field(
+        default=8000,
+        description="Bind port for opencode-a2a adapter.",
+    )
+    a2a_public_url: str = Field(
+        default="http://127.0.0.1:8000",
+        description="Publicly reachable URL for the A2A adapter.",
+    )
+    a2a_bearer_token: str = Field(
+        default="",
+        description="Bearer token for A2A authentication. "
+        "If empty, no auth header is sent.",
+    )
+    a2a_database_url: str = Field(
+        default="sqlite+aiosqlite:///./opencode-a2a.db",
+        description="Database URL for A2A task store.",
+    )
+
+    # --- workspace ---
+    workspace_root: str = Field(
+        default="",
+        description="Root directory for OpenCode workspaces. "
+        "Each session gets a subdirectory under this path.",
+    )
+
+    # --- bridge ---
+    route_prefix: str = Field(
+        default="/opencode",
+        description="URL prefix that the Bridge intercepts.",
+    )
+    request_timeout: float = Field(
+        default=300.0,
+        description="Timeout (seconds) for A2A streaming requests.",
+    )
+    heartbeat_interval: float = Field(
+        default=30.0,
+        description="Interval (seconds) between SSE heartbeat frames.",
+    )
+
+    # --- runtime lifecycle ---
+    auto_start_runtime: bool = Field(
+        default=True,
+        description="Whether to automatically start opencode serve + a2a "
+        "on Bridge startup.",
+    )
+    health_check_timeout: float = Field(
+        default=30.0,
+        description="Maximum seconds to wait for runtime health check.",
+    )
+    health_check_interval: float = Field(
+        default=0.5,
+        description="Polling interval for health checks.",
+    )
+    idle_timeout: float = Field(
+        default=600.0,
+        description="Seconds of inactivity before auto-recycling runtime.",
+    )
+
+    # --- audit & permission ---
+    audit_log_dir: str = Field(
+        default="./logs/opencode-audit",
+        description="Directory for audit log files.",
+    )
+    tool_blacklist: list[str] = Field(
+        default_factory=list,
+        description="Additional tool call patterns to deny (case-insensitive "
+        "substring match against tool_name + args). "
+        "A built-in default blacklist is always applied.",
+    )
+    enable_permission_audit: bool = Field(
+        default=True,
+        description="Whether to audit all tool calls through the Bridge.",
+    )
+
+    @property
+    def opencode_serve_url(self) -> str:
+        """Base URL for opencode serve."""
+        return f"http://{self.opencode_serve_host}:{self.opencode_serve_port}"
+
+    @property
+    def a2a_base_url(self) -> str:
+        """Base URL for opencode-a2a adapter."""
+        return f"http://{self.a2a_host}:{self.a2a_port}"
+
+    @property
+    def a2a_headers(self) -> dict[str, str]:
+        """HTTP headers for A2A requests (including auth)."""
+        headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
+        if self.a2a_bearer_token:
+            headers["Authorization"] = f"Bearer {self.a2a_bearer_token}"
+        return headers

@@ -1,6 +1,6 @@
 import type { PermissionContext } from '@agentscope-ai/agentscope/permission';
 import type { TaskContext } from '@agentscope-ai/agentscope/state';
-import { BookText, ChevronDown, Database, ListTodo, PanelRight, ShieldCheck } from 'lucide-react';
+import { BookText, ChevronDown, Database, FolderOpen, ListTodo, PanelRight, ShieldCheck } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import type { ChatModelConfig, SessionKnowledgeConfig, TTSModelConfig } from '@/api';
@@ -15,6 +15,7 @@ import { PanelDock, type PanelDescriptor, type PanelKey } from '@/components/pan
 import { PermissionPanel } from '@/components/panel/PermissionPanel';
 import { SkillPanel } from '@/components/panel/SkillPanel';
 import { TaskPanel } from '@/components/panel/TaskPanel';
+import { WorkspaceFilesPanel } from '@/components/panel/WorkspaceFilesPanel';
 import { KnowledgeBaseParametersPopover } from '@/components/popover/KnowledgeBaseParametersPopover';
 import { ModelParametersPopover } from '@/components/popover/ModelParametersPopover';
 import { LlmSelect } from '@/components/select/LlmSelect';
@@ -283,17 +284,22 @@ export function ChatViewport({ agentId, sessionId, onTeamUpdated }: ChatViewport
 						disabled={!sessionId}
 					/>
 				),
-				content: (
-					<KnowledgeBasePanel
-						knowledgeBases={knowledgeBases}
-						loading={knowledgeBasesLoading}
-						value={selectedKnowledgeConfig}
-						onChange={handleKnowledgeConfigChange}
-						disabled={!sessionId}
-					/>
-				),
-			},
-		}),
+			content: (
+				<KnowledgeBasePanel
+					knowledgeBases={knowledgeBases}
+					loading={knowledgeBasesLoading}
+					value={selectedKnowledgeConfig}
+					onChange={handleKnowledgeConfigChange}
+					disabled={!sessionId}
+				/>
+			),
+		},
+		workspace: {
+			title: t('panel.workspace.title'),
+			icon: <FolderOpen className="size-4" />,
+			content: <WorkspaceFilesPanel sessionId={sessionId} />,
+		},
+	}),
 		[
 			t,
 			tasksContext,
@@ -599,15 +605,23 @@ export function ChatViewport({ agentId, sessionId, onTeamUpdated }: ChatViewport
 												<ShieldCheck />
 												{t('panel.permission.title')}
 											</DropdownMenuCheckboxItem>
-											<DropdownMenuCheckboxItem
-												checked={isPanelOpen('knowledge')}
-												onCheckedChange={() => togglePanel('knowledge')}
-												onSelect={(e) => e.preventDefault()}
-											>
-												<Database />
-												{t('panel.knowledge.title')}
-											</DropdownMenuCheckboxItem>
-										</DropdownMenuContent>
+			<DropdownMenuCheckboxItem
+				checked={isPanelOpen('knowledge')}
+				onCheckedChange={() => togglePanel('knowledge')}
+				onSelect={(e) => e.preventDefault()}
+			>
+				<Database />
+				{t('panel.knowledge.title')}
+			</DropdownMenuCheckboxItem>
+			<DropdownMenuCheckboxItem
+				checked={isPanelOpen('workspace')}
+				onCheckedChange={() => togglePanel('workspace')}
+				onSelect={(e) => e.preventDefault()}
+			>
+				<FolderOpen />
+				{t('panel.workspace.title')}
+			</DropdownMenuCheckboxItem>
+		</DropdownMenuContent>
 									</DropdownMenu>
 								</div>
 							</div>

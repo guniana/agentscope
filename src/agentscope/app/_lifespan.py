@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """The lifespan of the agent service."""
+import logging
 import socket
 import uuid
 from contextlib import AsyncExitStack, asynccontextmanager
@@ -25,6 +26,8 @@ if TYPE_CHECKING:
     from fastapi import FastAPI
 else:
     FastAPI = Any
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -81,6 +84,43 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         )
         app.state.scheduler_manager = scheduler
 
+        # ---------------- OpenCode Bridge runtime ----------------
+        # If create_app() was called with opencode_config, a
+        # RuntimeManager was created and stored on app.state.  Start it
+        # here (after the message bus is ready) and ensure it is
+        # recycled on shutdown — pushed onto the stack so it unwinds
+        # before the message bus closes.
+        #
+        # We also create a dedicated Bridge instance for ChatService to
+        # use directly (the middleware stack creates its own instance
+        # for HTTP /opencode/ routes).  Both share the same config,
+        # message_bus, and runtime_manager.
+        opencode_bridge = None
+        opencode_runtime = getattr(app.state, "opencode_runtime", None)
+        if opencode_runtime is not None:
+            opencode_config = app.state.opencode_config
+            if opencode_config.auto_start_runtime:
+                try:
+                    await opencode_runtime.acquire()
+                except Exception:
+                    logger.exception(
+                        "Failed to start OpenCode runtime during lifespan "
+                        "startup — Bridge will retry lazily on first request",
+                    )
+            stack.push_async_callback(opencode_runtime.recycle)
+
+            from ._opencode import OpenCodeA2ABridge
+
+            opencode_bridge = OpenCodeA2ABridge(
+                app=None,
+                config=opencode_config,
+                message_bus=message_bus,
+                runtime_manager=opencode_runtime,
+            )
+            await opencode_bridge.startup()
+            stack.push_async_callback(opencode_bridge.shutdown)
+            app.state.opencode_bridge = opencode_bridge
+
         chat_service = ChatService(
             storage=storage,
             workspace_manager=workspace_manager,
@@ -92,6 +132,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             extra_agent_tools=app.state.extra_agent_tools,
             custom_subagent_templates=app.state.custom_subagent_templates,
             custom_agent_cls=app.state.custom_agent_cls,
+            opencode_bridge=opencode_bridge,
         )
         app.state.chat_service = chat_service
 

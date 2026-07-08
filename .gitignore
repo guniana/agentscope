@@ -164,3 +164,20 @@ pnpm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 lerna-debug.log*
+
+# Local runtime workspaces (created by run_server.py)
+workspaces/
+
+# Local log files
+server_log.txt
+mcp_log.txt
+examples/web_ui/frontend_log.txt
+
+# OpenCode Bridge runtime artifacts
+agentscope_stderr*.txt
+agentscope_stdout*.txt
+opencode_a2a_log.txt
+opencode_serve_log.txt
+opencode-a2a.db
+opencode-a2a.db-shm
+opencode-a2a.db-wal

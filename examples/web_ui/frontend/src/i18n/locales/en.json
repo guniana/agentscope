@@ -536,9 +536,15 @@
 			"emptyTitle": "No rules configured",
 			"emptyDescription": "Allow / deny / ask rules will appear here as they are added."
 		},
+		"workspace": {
+			"title": "Workspace",
+			"searchPlaceholder": "Search files",
+			"emptyTitle": "No files",
+			"emptyDescription": "Files created by the agent will appear here."
+		},
 		"search": {
 			"emptyTitle": "No results",
-			"emptyDescription": "Nothing matches “{{query}}”."
+			"emptyDescription": "Nothing matches \"{{query}}\"."
 		},
 		"loading": "Loading…"
 	},

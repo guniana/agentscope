@@ -1,0 +1,101 @@
+# Docker Compose for AgentScope + OpenCode Bridge
+#
+# Usage:
+#   docker compose -f docker-compose.opencode.yml up -d
+#
+# Services:
+#   redis       — session storage (port 6379)
+#   opencode    — OpenCode backend (port 4096)
+#   opencode-a2a — A2A protocol adapter (port 8000)
+#   agentscope  — AgentScope service with Bridge (port 8080)
+#
+# Prerequisites:
+#   - Set OPENAI_API_KEY (or your LLM provider credentials) in .env
+#   - Build the AgentScope image: docker build -f Dockerfile.opencode -t agentscope-opencode .
+
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  opencode:
+    image: node:20-slim
+    working_dir: /workspace
+    command: >
+      sh -c "
+        npm install -g @anthropic-ai/opencode &&
+        opencode serve --hostname 0.0.0.0 --port 4096 --log-level info
+      "
+    ports:
+      - "4096:4096"
+    environment:
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENCODE_BASE_URL=${OPENCODE_BASE_URL:-}
+      - OPENCODE_API_KEY=${OPENCODE_API_KEY:-}
+    volumes:
+      - opencode-workspace:/workspace
+    restart: unless-stopped
+
+  opencode-a2a:
+    image: python:3.11-slim
+    command: >
+      sh -c "
+        pip install --no-cache-dir opencode-a2a &&
+        opencode-a2a serve
+      "
+    ports:
+      - "8000:8000"
+    environment:
+      - OPENCODE_BASE_URL=http://opencode:4096
+      - A2A_HOST=0.0.0.0
+      - A2A_PORT=8000
+      - A2A_PUBLIC_URL=http://localhost:8000
+      - A2A_TASK_STORE_DATABASE_URL=sqlite+aiosqlite:////data/opencode-a2a.db
+      - OPENCODE_WORKSPACE_ROOT=/workspace
+    volumes:
+      - opencode-workspace:/workspace
+      - a2a-data:/data
+    depends_on:
+      opencode:
+        condition: service_started
+    restart: unless-stopped
+
+  agentscope:
+    build:
+      context: .
+      dockerfile: Dockerfile.opencode
+    ports:
+      - "8080:8080"
+    environment:
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - SERVICE_PORT=8080
+      - OPENCODE_SERVE_HOST=opencode
+      - OPENCODE_SERVE_PORT=4096
+      - A2A_HOST=opencode-a2a
+      - A2A_PORT=8000
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+    volumes:
+      - opencode-workspace:/app/workspaces/opencode
+      - audit-logs:/app/logs/opencode-audit
+    depends_on:
+      redis:
+        condition: service_healthy
+      opencode-a2a:
+        condition: service_started
+    restart: unless-stopped
+
+volumes:
+  redis-data:
+  opencode-workspace:
+  a2a-data:
+  audit-logs:

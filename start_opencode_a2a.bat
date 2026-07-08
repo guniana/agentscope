@@ -1,0 +1,9 @@
+@echo off
+set A2A_STATIC_AUTH_CREDENTIALS=[{"scheme":"bearer","token":"deba6c6cff4b61e4d9179fffc9a41940dd7cb13c1966e84c","principal":"automation"}]
+set OPENCODE_BASE_URL=http://127.0.0.1:4096
+set A2A_HOST=127.0.0.1
+set A2A_PORT=8000
+set A2A_PUBLIC_URL=http://127.0.0.1:8000
+set OPENCODE_WORKSPACE_ROOT=D:\Work\桌面\项目列表\Ipath\AI\agentscope\agentscope\workspaces\test-workspace
+set A2A_TASK_STORE_DATABASE_URL=sqlite+aiosqlite:///./opencode-a2a.db
+opencode-a2a serve

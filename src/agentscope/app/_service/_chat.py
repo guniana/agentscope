@@ -12,6 +12,7 @@ that wants them subscribes through the
 ``GET /sessions/{sid}/stream`` SSE endpoint.
 """
 import asyncio
+from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
 
@@ -45,12 +46,17 @@ from ...agent import Agent, ModelConfig
 from ...event import (
     AgentEvent,
     ReplyStartEvent,
+    ReplyEndEvent,
+    ReplyEndReason,
     UserConfirmResultEvent,
     ExternalExecutionResultEvent,
     UserInterruptEvent,
 )
 from ...message import AssistantMsg, Msg, ToolCallState
 from ...permission import AdditionalWorkingDirectory
+
+if TYPE_CHECKING:
+    from .._opencode import OpenCodeA2ABridge
 
 
 class ChatService:
@@ -81,6 +87,7 @@ class ChatService:
         custom_subagent_templates: dict[str, SubAgentTemplate] | None = None,
         custom_agent_cls: type[Agent] | None = None,
         extra_projectors: list[EventProjector] | None = None,
+        opencode_bridge: "OpenCodeA2ABridge | None" = None,
     ) -> None:
         """Initialize chat service.
 
@@ -150,6 +157,7 @@ class ChatService:
             SubagentHitlProjector(storage),
             *(extra_projectors or []),
         ]
+        self._opencode_bridge = opencode_bridge
 
     async def run(
         self,
@@ -329,6 +337,27 @@ class ChatService:
                 path=workspace.workdir,
                 source="session",
             )
+
+        # ----------------------------------------------------------------
+        # 1b. OpenCode Bridge — when configured, route agent execution
+        # through opencode-a2a instead of assembling an AgentScope agent.
+        # Events are published to MessageBus the same way, so the
+        # frontend's GET /sessions/{sid}/stream SSE receives them
+        # unchanged.  Only Case A (new user messages / None) is routed
+        # through OpenCode; HITL resumes fall through to the normal path.
+        # ----------------------------------------------------------------
+        if self._opencode_bridge is not None and (
+            input_msg is None or isinstance(input_msg, (Msg, list))
+        ):
+            await self._run_opencode(
+                user_id,
+                session_id,
+                agent_id,
+                agent_record,
+                session_record,
+                input_msg,
+            )
+            return
 
         # ----------------------------------------------------------------
         # 2. Middlewares — framework-supplied first, then caller extras.
@@ -616,6 +645,177 @@ class ChatService:
                     # propagate to honour asyncio semantics.
                     await persist_task
                     raise
+
+    async def _run_opencode(
+        self,
+        user_id: str,
+        session_id: str,
+        agent_id: str,
+        agent_record: AgentRecord,
+        session_record: SessionRecord,
+        input_msg: Msg | list[Msg] | None,
+    ) -> None:
+        """Run a chat turn through the OpenCode Bridge.
+
+        When the OpenCode Bridge is configured, agent execution is
+        delegated to opencode-a2a/opencode serve.  This method mirrors
+        the normal :meth:`_run_impl` flow — persist input, acquire
+        session lock, stream events, build reply, persist — but sources
+        events from :meth:`OpenCodeA2ABridge.stream_events` instead of
+        :meth:`Agent.reply_stream`.
+
+        Events are published via :func:`publish_session_event`, so the
+        frontend's ``GET /sessions/{sid}/stream`` SSE receives them
+        unchanged.
+        """
+        # Extract user text from input messages
+        if isinstance(input_msg, Msg):
+            user_text = input_msg.get_text_content() or ""
+            input_msgs: list[Msg] = [input_msg]
+        elif isinstance(input_msg, list):
+            user_text = " ".join(
+                m.get_text_content() or "" for m in input_msg
+            )
+            input_msgs = input_msg
+        else:
+            user_text = ""
+            input_msgs = []
+
+        # Build conversation history from session context.
+        # L1 approach: prepend previous messages as labeled text so the
+        # LLM has conversation context. L2 will replace this with proper
+        # metadata-based context injection via _context.py.
+        history_prefix = self._format_conversation_history(
+            session_record.state.context,
+        )
+        full_text = (
+            f"{history_prefix}{user_text}" if history_prefix else user_text
+        )
+
+        # Add input messages to session context for future turns
+        for msg in input_msgs:
+            session_record.state.context.append(msg)
+
+        # Persist input messages (same as normal path, Case A)
+        for msg in input_msgs:
+            await self._storage.upsert_message(
+                user_id,
+                session_id,
+                msg,
+            )
+
+        # Run inside the distributed session lock
+        lock_key = MessageBusKeys.session_lock(session_id)
+        events_key = MessageBusKeys.session_events(session_id)
+        async with self._message_bus.acquire_lock(
+            lock_key,
+            ttl_secs=MessageBusKeys.SESSION_RUN_TTL_SECS,
+        ):
+            reply_msg: AssistantMsg | None = None
+            try:
+                async for event in self._opencode_bridge.stream_events(
+                    session_id=session_id,
+                    user_text=full_text,
+                ):
+                    await publish_session_event(
+                        self._message_bus,
+                        session_id,
+                        event.model_dump(mode="json"),
+                    )
+                    await self._project_event(
+                        user_id,
+                        session_record,
+                        agent_record,
+                        event,
+                    )
+                    if isinstance(event, ReplyStartEvent):
+                        reply_msg = AssistantMsg(
+                            id=event.reply_id,
+                            name=event.name,
+                            content=[],
+                        )
+                        session_record.state.reply_id = event.reply_id
+                    elif reply_msg is not None:
+                        reply_msg.append_event(event)
+            except asyncio.CancelledError:
+                # User clicked Stop — emit a terminal event so the
+                # frontend transitions from "interrupting" to "idle"
+                # immediately instead of waiting for the 10s safety
+                # timeout.
+                if reply_msg is not None:
+                    end_event = ReplyEndEvent(
+                        session_id=session_id,
+                        reply_id=reply_msg.id,
+                        finished_reason=ReplyEndReason.INTERRUPTED,
+                    )
+                    await publish_session_event(
+                        self._message_bus,
+                        session_id,
+                        end_event.model_dump(mode="json"),
+                    )
+                raise
+            finally:
+                # Add reply to session context for future turns
+                if reply_msg is not None:
+                    session_record.state.context.append(reply_msg)
+                # Persist reply + state (shielded from cancellation,
+                # same as the normal path).
+                async def _persist() -> None:
+                    if reply_msg is not None:
+                        await self._storage.upsert_message(
+                            user_id,
+                            session_id,
+                            reply_msg,
+                        )
+                    await self._storage.update_session_state(
+                        user_id=user_id,
+                        agent_id=agent_id,
+                        session_id=session_id,
+                        state=session_record.state,
+                    )
+                    await self._message_bus.log_trim(events_key)
+
+                persist_task = asyncio.create_task(_persist())
+                try:
+                    await asyncio.shield(persist_task)
+                except asyncio.CancelledError:
+                    await persist_task
+                    raise
+
+    @staticmethod
+    def _format_conversation_history(context: list[Msg]) -> str:
+        """Format previous conversation messages as a text prefix.
+
+        This is the L1 approach to conversation memory: prepend
+        previous messages as labeled text so the LLM has context.
+        L2 will replace this with proper metadata-based context
+        injection via ``_context.py`` (OpenCodeContextInjector).
+
+        Args:
+            context (``list[Msg]``):
+                The persisted ``AgentState.context`` list from
+                previous turns.
+
+        Returns:
+            ``str``: Formatted history prefix, or empty string if
+            no text-bearing messages are found.
+        """
+        if not context:
+            return ""
+        parts: list[str] = []
+        for msg in context:
+            text = msg.get_text_content()
+            if not text:
+                continue
+            role_label = "User" if msg.role == "user" else "Assistant"
+            parts.append(f"{role_label}: {text}")
+        if not parts:
+            return ""
+        return (
+            "[Previous conversation]\n"
+            + "\n".join(parts)
+            + "\n\n[Current message]\n"
+        )
 
     async def _project_event(
         self,
