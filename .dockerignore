@@ -1,0 +1,26 @@
+# Node — exclude node_modules (contains symlinks that break Docker build)
+**/node_modules
+
+# Git
+.git
+.gitignore
+
+# IDE
+.vscode
+.idea
+
+# Python cache
+__pycache__
+*.pyc
+*.egg-info
+.venv
+venv
+
+# Local workspaces & logs
+workspaces/
+logs/
+
+# Misc
+*.md
+!README.md
+LICENSE

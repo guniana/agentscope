@@ -30,7 +30,12 @@
 		"saving": "保存中…",
 		"schedule": "日程",
 		"selectAgent": "选择 Agent",
+		"admin": "管理",
 		"settings": "设置",
+		"logout": "退出登录",
+		"userProfile": "用户信息",
+		"role": "角色",
+		"notLoggedIn": "未登录",
 		"switchToZh": "切换为中文",
 		"switchToEn": "Switch to English",
 		"success": "成功",
@@ -443,14 +448,17 @@
 		"noTts": "不使用语音合成"
 	},
 	"setup": {
-		"title": "连接到服务器",
-		"description": "请输入服务器地址和用户名以开始使用。",
+		"title": "登录",
+		"description": "请输入用户名和密码以登录系统。",
 		"serverUrl": "服务器地址",
 		"serverUrlPlaceholder": "https://...",
 		"username": "用户名",
 		"usernamePlaceholder": "请输入用户名",
-		"submit": "开始使用",
-		"hint": "此应用仅提供前端服务，所有数据均来自填写的服务器地址，用户名仅用于服务端鉴权。"
+		"password": "密码",
+		"passwordPlaceholder": "请输入密码",
+		"submit": "登录",
+		"loading": "登录中…",
+		"hint": "默认账号: user / user123（首次登录后请修改密码）"
 	},
 	"tour": {
 		"trigger": "新手引导",

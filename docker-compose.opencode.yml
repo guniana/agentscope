@@ -1,23 +1,31 @@
-# Docker Compose for AgentScope + OpenCode Bridge
+# Docker Compose for AgentScope + OpenCode Bridge — Pre-Production
 #
 # Usage:
+#   cp .env.example .env   # then edit .env
 #   docker compose -f docker-compose.opencode.yml up -d
 #
 # Services:
-#   redis       — session storage (port 6379)
-#   opencode    — OpenCode backend (port 4096)
-#   opencode-a2a — A2A protocol adapter (port 8000)
-#   agentscope  — AgentScope service with Bridge (port 8080)
+#   redis         — session storage & message bus (port 6379)
+#   qdrant        — persistent vector store for RAG (port 6333)
+#   opencode      — OpenCode backend LLM orchestrator (port 4096)
+#   opencode-a2a  — A2A protocol adapter (port 8000)
+#   agentscope    — AgentScope API service with Bridge (port 8080, internal)
+#   frontend      — nginx serving user frontend SPA (port 5173)
+#   admin         — nginx serving admin panel SPA (port 5174)
 #
-# Prerequisites:
-#   - Set OPENAI_API_KEY (or your LLM provider credentials) in .env
-#   - Build the AgentScope image: docker build -f Dockerfile.opencode -t agentscope-opencode .
+# Production notes:
+#   - All services have health checks and resource limits
+#   - Logs are rotated (max 50MB / 3 files per service)
+#   - Volumes persist data across restarts
+#   - Set A2A_BEARER_TOKEN to a strong random string
+#   - Set OPENAI_API_KEY or your LLM provider credentials
+#   - For pool mode, set OPENCODE_MAX_RUNTIMES > 1
 
 services:
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "${REDIS_PORT:-6379}:6379"
     volumes:
       - redis-data:/data
     healthcheck:
@@ -25,31 +33,75 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
+    restart: unless-stopped
+
+  qdrant:
+    image: qdrant/qdrant:v1.12.0
+    ports:
+      - "${QDRANT_PORT:-6333}:6333"
+    volumes:
+      - qdrant-data:/qdrant/storage
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/6333 && echo -e 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
     restart: unless-stopped
 
   opencode:
-    image: node:20-slim
+    build:
+      context: .
+      dockerfile: Dockerfile.opencode-service
     working_dir: /workspace
-    command: >
-      sh -c "
-        npm install -g @anthropic-ai/opencode &&
-        opencode serve --hostname 0.0.0.0 --port 4096 --log-level info
-      "
     ports:
       - "4096:4096"
     environment:
-      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
-      - OPENCODE_BASE_URL=${OPENCODE_BASE_URL:-}
       - OPENCODE_API_KEY=${OPENCODE_API_KEY:-}
     volumes:
       - opencode-workspace:/workspace
+      - opencode-data:/root/.local/share/opencode
+      - ./docker/opencode/opencode.jsonc:/root/.config/opencode/opencode.jsonc
+      - ./docker/opencode/auth.json:/root/.local/share/opencode/auth.json
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4096/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
     restart: unless-stopped
 
   opencode-a2a:
     image: python:3.11-slim
     command: >
       sh -c "
-        pip install --no-cache-dir opencode-a2a &&
+        pip install --no-cache-dir -i https://mirrors.aliyun.com/pypi/simple/ --trusted-host mirrors.aliyun.com --timeout 300 opencode-a2a &&
         opencode-a2a serve
       "
     ports:
@@ -58,15 +110,31 @@ services:
       - OPENCODE_BASE_URL=http://opencode:4096
       - A2A_HOST=0.0.0.0
       - A2A_PORT=8000
-      - A2A_PUBLIC_URL=http://localhost:8000
+      - A2A_PUBLIC_URL=${A2A_PUBLIC_URL:-http://localhost:8000}
       - A2A_TASK_STORE_DATABASE_URL=sqlite+aiosqlite:////data/opencode-a2a.db
       - OPENCODE_WORKSPACE_ROOT=/workspace
+      - A2A_STATIC_AUTH_CREDENTIALS=[{"scheme":"bearer","token":"${A2A_BEARER_TOKEN}","principal":"automation"}]
     volumes:
       - opencode-workspace:/workspace
       - a2a-data:/data
     depends_on:
       opencode:
-        condition: service_started
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import socket; s=socket.socket(); s.settimeout(3); s.connect(('127.0.0.1',8000)); s.close()\" || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
     restart: unless-stopped
 
   agentscope:
@@ -74,28 +142,133 @@ services:
       context: .
       dockerfile: Dockerfile.opencode
     ports:
-      - "8080:8080"
+      - "${SERVICE_PORT:-8080}:8080"
     environment:
+      # --- Redis ---
       - REDIS_HOST=redis
       - REDIS_PORT=6379
+      # --- Service ---
       - SERVICE_PORT=8080
+      # --- OpenCode serve ---
       - OPENCODE_SERVE_HOST=opencode
       - OPENCODE_SERVE_PORT=4096
+      # --- A2A adapter ---
       - A2A_HOST=opencode-a2a
       - A2A_PORT=8000
+      - A2A_BEARER_TOKEN=${A2A_BEARER_TOKEN:-}
+      # --- LLM ---
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      # --- Qdrant (persistent vector store) ---
+      - QDRANT_URL=http://qdrant:6333
+      # --- Pool mode (L2-1) ---
+      - OPENCODE_MAX_RUNTIMES=${OPENCODE_MAX_RUNTIMES:-1}
+      - OPENCODE_PREWARM_RUNTIMES=${OPENCODE_PREWARM_RUNTIMES:-0}
+      - OPENCODE_RUNTIME_IDLE_TIMEOUT=${OPENCODE_RUNTIME_IDLE_TIMEOUT:-600}
+      - OPENCODE_POOL_HEALTHCHECK_INTERVAL=${OPENCODE_POOL_HEALTHCHECK_INTERVAL:-30}
+      # --- Permission (L2-3) ---
+      - OPENCODE_PERMISSION_MODE=${OPENCODE_PERMISSION_MODE:-audit}
+      - OPENCODE_PERMISSION_RATE_LIMIT_PER_MIN=${OPENCODE_PERMISSION_RATE_LIMIT_PER_MIN:-0}
+      - OPENCODE_ENABLE_PERMISSION_AUDIT=${OPENCODE_ENABLE_PERMISSION_AUDIT:-true}
+      # --- Context injection (L2-5) ---
+      - OPENCODE_ENABLE_CONTEXT_INJECTION=${OPENCODE_ENABLE_CONTEXT_INJECTION:-false}
+      - OPENCODE_CONTEXT_MAX_HISTORY=${OPENCODE_CONTEXT_MAX_HISTORY:-20}
+      - OPENCODE_CONTEXT_RAG_TOP_K=${OPENCODE_CONTEXT_RAG_TOP_K:-5}
+      # --- TTS hook (L2-5) ---
+      - OPENCODE_ENABLE_TTS_HOOK=${OPENCODE_ENABLE_TTS_HOOK:-false}
+      # --- Workspace ---
+      - OPENCODE_WORKSPACE_ROOT=/app/workspaces/opencode
+      # --- User authentication ---
+      - USER_JWT_SECRET=${USER_JWT_SECRET:-agentscope-user-secret-change-me}
+      - USER_DEFAULT_USERNAME=${USER_DEFAULT_USERNAME:-user}
+      - USER_DEFAULT_PASSWORD=${USER_DEFAULT_PASSWORD:-user123}
+      - AUTH_LEGACY_MODE=${AUTH_LEGACY_MODE:-false}
+      - AUTH_ALLOW_REGISTER=${AUTH_ALLOW_REGISTER:-false}
     volumes:
       - opencode-workspace:/app/workspaces/opencode
       - audit-logs:/app/logs/opencode-audit
+      - user-data:/app/data
     depends_on:
       redis:
         condition: service_healthy
+      qdrant:
+        condition: service_healthy
       opencode-a2a:
-        condition: service_started
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/docs', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    image: agentscope-frontend:latest
+    ports:
+      - "${FRONTEND_PORT:-5173}:80"
+    depends_on:
+      agentscope:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:80/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
+    restart: unless-stopped
+
+  admin:
+    image: agentscope-frontend:latest
+    ports:
+      - "${ADMIN_PORT:-5174}:80"
+    volumes:
+      - ./docker/admin/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      agentscope:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:80/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
     restart: unless-stopped
 
 volumes:
   redis-data:
+  qdrant-data:
   opencode-workspace:
+  opencode-data:
   a2a-data:
   audit-logs:
+  user-data:

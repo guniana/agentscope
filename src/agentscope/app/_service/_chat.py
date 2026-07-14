@@ -716,6 +716,8 @@ class ChatService:
                 async for event in self._opencode_bridge.stream_events(
                     session_id=session_id,
                     user_text=full_text,
+                    user_id=user_id,
+                    agent_id=agent_id,
                 ):
                     await publish_session_event(
                         self._message_bus,

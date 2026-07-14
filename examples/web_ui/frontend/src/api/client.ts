@@ -1,7 +1,9 @@
 import { toast } from 'sonner';
 
-export const getBaseUrl = () => localStorage.getItem('server_url') ?? '';
+export const getBaseUrl = () =>
+	localStorage.getItem('server_url') ?? window.location.origin;
 export const getUserId = () => localStorage.getItem('username') ?? '';
+export const getToken = () => localStorage.getItem('user_token') ?? '';
 
 /**
  * Structured error thrown for non-2xx HTTP responses.
@@ -28,7 +30,14 @@ interface RequestOptions {
 }
 
 function buildHeaders(hasBody: boolean): Record<string, string> {
-	const headers: Record<string, string> = { 'X-User-ID': getUserId() };
+	const headers: Record<string, string> = {};
+	const token = getToken();
+	if (token) {
+		headers['Authorization'] = `Bearer ${token}`;
+	}
+	// Backward compat: still send X-User-ID for legacy mode
+	const userId = getUserId();
+	if (userId) headers['X-User-ID'] = userId;
 	if (hasBody) headers['Content-Type'] = 'application/json';
 	return headers;
 }
@@ -114,6 +123,12 @@ export const client = {
 	) => request<T>(path, { method: 'PATCH', body, params, silent: options?.silent }),
 	delete: <T = void>(path: string, params?: Record<string, string>) =>
 		request<T>(path, { method: 'DELETE', params }),
+	put: <T>(
+		path: string,
+		body?: unknown,
+		params?: Record<string, string>,
+		options?: { silent?: boolean },
+	) => request<T>(path, { method: 'PUT', body, params, silent: options?.silent }),
 	stream: (path: string, options?: RequestOptions & { signal?: AbortSignal }) =>
 		streamRequest(path, options),
 };

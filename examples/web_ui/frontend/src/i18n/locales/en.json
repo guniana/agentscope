@@ -30,7 +30,12 @@
 		"saving": "Saving…",
 		"schedule": "Schedule",
 		"selectAgent": "Select an agent",
+		"admin": "Admin",
 		"settings": "Settings",
+		"logout": "Log Out",
+		"userProfile": "User Profile",
+		"role": "Role",
+		"notLoggedIn": "Not logged in",
 		"switchToZh": "切换为中文",
 		"switchToEn": "Switch to English",
 		"success": "Success",
@@ -443,14 +448,17 @@
 		"noTts": "No TTS"
 	},
 	"setup": {
-		"title": "Connect to Service",
-		"description": "Enter your server URL and username to get started.",
+		"title": "Login",
+		"description": "Enter your username and password to sign in.",
 		"serverUrl": "Server URL",
 		"serverUrlPlaceholder": "https://...",
 		"username": "Username",
 		"usernamePlaceholder": "Your username",
-		"submit": "Get Started",
-		"hint": "This is a frontend-only application, and all data are served from the Server URL above. The username is used solely for server-side authentication."
+		"password": "Password",
+		"passwordPlaceholder": "Your password",
+		"submit": "Sign In",
+		"loading": "Signing in…",
+		"hint": "Default credentials: user / user123"
 	},
 	"tour": {
 		"trigger": "Take a tour",

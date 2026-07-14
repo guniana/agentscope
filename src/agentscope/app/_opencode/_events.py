@@ -94,6 +94,12 @@ class OpenCodeEventMapper:
                 session_id=session_id,
                 reply_id=reply_id,
             )
+        if a2a_event.method == "error":
+            return self._map_error(
+                a2a_event.params,
+                session_id=session_id,
+                reply_id=reply_id,
+            )
         return EventMappingResult(skip=True)
 
     # ------------------------------------------------------------------
@@ -405,6 +411,41 @@ class OpenCodeEventMapper:
                 "resolution": resolution,
             },
         )]
+
+    # ------------------------------------------------------------------
+    # error
+    # ------------------------------------------------------------------
+
+    def _map_error(
+        self,
+        params: dict[str, Any],
+        *,
+        session_id: str,
+        reply_id: str,
+    ) -> EventMappingResult:
+        """Map a JSON-RPC error event to a text block + terminal reply end.
+
+        Surfaces the error message to the user as a text block so they
+        can see what went wrong (e.g. "Session not found", "rate limit
+        exceeded", etc.).
+        """
+        message = params.get("message", str(params)) if isinstance(params, dict) else str(params)
+        block_id = _generate_id()
+        events: list[AgentEvent] = [
+            TextBlockStartEvent(reply_id=reply_id, block_id=block_id),
+            TextBlockDeltaEvent(
+                reply_id=reply_id,
+                block_id=block_id,
+                delta=f"[Error] {message}",
+            ),
+            TextBlockEndEvent(reply_id=reply_id, block_id=block_id),
+            ReplyEndEvent(
+                session_id=session_id,
+                reply_id=reply_id,
+                finished_reason=ReplyEndReason.INTERRUPTED,
+            ),
+        ]
+        return EventMappingResult(events=events, terminal=True)
 
     # ------------------------------------------------------------------
     # Factory methods for synthetic events

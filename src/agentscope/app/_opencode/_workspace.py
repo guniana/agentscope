@@ -9,9 +9,41 @@ boundary (path traversal protection).
 
 import logging
 import os
+import re
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
+
+# Allow only alphanumeric, dash, underscore in user_id/session_id
+# to prevent path traversal (e.g. "../../etc")
+_SAFE_ID_PATTERN = re.compile(r"^[a-zA-Z0-9_\-]+$")
+
+
+def _sanitize_id(raw_id: str, field_name: str = "user_id") -> str:
+    """Sanitize an identifier used in path construction.
+
+    Only alphanumeric characters, underscores, and hyphens are
+    allowed.  This prevents path traversal attacks via crafted
+    user_id or session_id values (e.g. ``../../etc``).
+
+    Args:
+        raw_id: The raw identifier string.
+        field_name: Field name for error messages.
+
+    Returns:
+        The sanitized identifier.
+
+    Raises:
+        ValueError: If the identifier contains unsafe characters.
+    """
+    if not raw_id:
+        return raw_id
+    if not _SAFE_ID_PATTERN.match(raw_id):
+        raise ValueError(
+            f"Invalid {field_name}: '{raw_id}' contains characters "
+            f"other than alphanumeric, underscore, or hyphen"
+        )
+    return raw_id
 
 
 class OpenCodeWorkspaceBinder:
@@ -37,18 +69,29 @@ class OpenCodeWorkspaceBinder:
         """The workspace root directory."""
         return self._root
 
-    def resolve(self, session_id: str) -> str:
+    def resolve(self, session_id: str, *, user_id: str = "") -> str:
         """Resolve the workspace path for a session.
 
-        Creates the session workspace directory if it does not exist.
+        When ``user_id`` is provided, creates a per-user subdirectory:
+        ``workspace_root / users / {user_id}`` so that different users
+        have isolated workspaces.
+
+        When ``user_id`` is empty, falls back to session-based path:
+        ``workspace_root / {session_id}``
 
         Args:
             session_id: AgentScope session ID.
+            user_id: Owner user ID for per-user workspace isolation.
 
         Returns:
-            Absolute path to the session workspace directory.
+            Absolute path to the workspace directory.
         """
-        workspace_path = self._root / session_id
+        if user_id:
+            safe_user_id = _sanitize_id(user_id)
+            workspace_path = self._root / "users" / safe_user_id
+        else:
+            safe_session_id = _sanitize_id(session_id, "session_id")
+            workspace_path = self._root / safe_session_id
         workspace_path.mkdir(parents=True, exist_ok=True)
         return str(workspace_path)
 
@@ -113,15 +156,24 @@ class OpenCodeWorkspaceBinder:
                 })
         return files
 
-    def cleanup(self, session_id: str) -> None:
+    def cleanup(self, session_id: str, *, user_id: str = "") -> None:
         """Remove the workspace directory for a session.
 
         Args:
             session_id: AgentScope session ID.
+            user_id: Owner user ID for per-user workspace isolation.
         """
-        workspace_path = self._root / session_id
+        if user_id:
+            safe_user_id = _sanitize_id(user_id)
+            workspace_path = self._root / "users" / safe_user_id
+        else:
+            safe_session_id = _sanitize_id(session_id, "session_id")
+            workspace_path = self._root / safe_session_id
         if workspace_path.exists():
             import shutil
 
             shutil.rmtree(workspace_path, ignore_errors=True)
-            logger.info("Cleaned up workspace for session %s", session_id)
+            logger.info(
+                "Cleaned up workspace for session %s (user=%s)",
+                session_id, user_id or "n/a",
+            )

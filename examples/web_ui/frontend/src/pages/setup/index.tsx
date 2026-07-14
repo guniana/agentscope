@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button.tsx';
 import {
@@ -11,6 +12,8 @@ import {
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field.tsx';
 import { Input } from '@/components/ui/input.tsx';
 import { useTranslation } from '@/i18n/useI18n.ts';
+import { useAuth } from '@/context/AuthContext.tsx';
+import { getBaseUrl } from '@/api/client.ts';
 import { cn } from '@/lib/utils.ts';
 
 interface Props {
@@ -20,14 +23,36 @@ interface Props {
 
 export const SetupPage = ({ onComplete, className }: Props) => {
 	const { t } = useTranslation();
-	const [url, setUrl] = useState(() => localStorage.getItem('server_url') ?? '');
+	const { login } = useAuth();
 	const [username, setUsername] = useState(() => localStorage.getItem('username') ?? '');
+	const [password, setPassword] = useState('');
+	const [loading, setLoading] = useState(false);
 
-	const handleSubmit = (e: React.FormEvent) => {
+	const handleSubmit = async (e: React.FormEvent) => {
 		e.preventDefault();
-		localStorage.setItem('server_url', url);
-		localStorage.setItem('username', username);
-		onComplete();
+		if (!username || !password) return;
+		setLoading(true);
+		try {
+			const url = new URL('/opencode/user/auth/login', getBaseUrl());
+			const res = await fetch(url.toString(), {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ username, password }),
+			});
+			if (!res.ok) {
+				const data = await res.json().catch(() => ({ error: 'Login failed' }));
+				throw new Error(data.error || `HTTP ${res.status}`);
+			}
+			const data = await res.json();
+			login(data.token, data.account);
+			// Keep username for backward compat (X-User-ID header)
+			localStorage.setItem('username', username);
+			onComplete();
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : 'Login failed');
+		} finally {
+			setLoading(false);
+		}
 	};
 
 	return (
@@ -42,19 +67,6 @@ export const SetupPage = ({ onComplete, className }: Props) => {
 						<form onSubmit={handleSubmit}>
 							<FieldGroup>
 								<Field>
-									<FieldLabel htmlFor="server-url-input">
-										{t('setup.serverUrl')}
-									</FieldLabel>
-									<Input
-										id="server-url-input"
-										type="url"
-										placeholder={t('setup.serverUrlPlaceholder')}
-										value={url}
-										onChange={(e) => setUrl(e.target.value)}
-										required
-									/>
-								</Field>
-								<Field>
 									<FieldLabel htmlFor="username-input">
 										{t('setup.username')}
 									</FieldLabel>
@@ -65,11 +77,25 @@ export const SetupPage = ({ onComplete, className }: Props) => {
 										value={username}
 										onChange={(e) => setUsername(e.target.value)}
 										required
+										autoFocus
 									/>
 								</Field>
 								<Field>
-									<Button type="submit" className="w-full">
-										{t('setup.submit')}
+									<FieldLabel htmlFor="password-input">
+										{t('setup.password')}
+									</FieldLabel>
+									<Input
+										id="password-input"
+										type="password"
+										placeholder={t('setup.passwordPlaceholder')}
+										value={password}
+										onChange={(e) => setPassword(e.target.value)}
+										required
+									/>
+								</Field>
+								<Field>
+									<Button type="submit" className="w-full" disabled={loading}>
+										{loading ? t('setup.loading') : t('setup.submit')}
 									</Button>
 								</Field>
 							</FieldGroup>

@@ -68,14 +68,33 @@ def step_health(base: str) -> dict[str, Any]:
 
     resp = httpx.get(_url("health", base), timeout=10.0)
     health = resp.json()
-    state = health.get("state", "unknown")
-    a2a = health.get("a2a_reachable", False)
-    oc = health.get("opencode_reachable", False)
+    mode = health.get("mode", "single")
 
-    color = C.GREEN if state == "running" else C.YELLOW
-    print(f"  State:              {color}{state}{C.RESET}")
-    print(f"  A2A reachable:      {'yes' if a2a else 'no'}")
-    print(f"  OpenCode reachable: {'yes' if oc else 'no'}")
+    if mode == "pool":
+        pool = health.get("pool", {})
+        runtimes = health.get("runtimes", [])
+        healthy = health.get("healthy", False)
+        color = C.GREEN if healthy else C.YELLOW
+        print(f"  Mode:               {color}pool{C.RESET}")
+        print(f"  Healthy:            {'yes' if healthy else 'no'}")
+        print(f"  Pool:               total={pool.get('total',0)}, "
+              f"running={pool.get('running',0)}, "
+              f"idle={pool.get('idle',0)}, "
+              f"busy={pool.get('busy',0)}")
+        for rt in runtimes:
+            rt_color = C.GREEN if rt.get("state") == "running" else C.YELLOW
+            print(f"    {rt_color}{rt.get('id','?')}{C.RESET}: "
+                  f"{rt.get('state','?')} — {rt.get('detail','')}")
+        a2a = healthy
+    else:
+        state = health.get("state", "unknown")
+        a2a = health.get("a2a_reachable", False)
+        oc = health.get("opencode_reachable", False)
+        color = C.GREEN if state == "running" else C.YELLOW
+        print(f"  Mode:               single")
+        print(f"  State:              {color}{state}{C.RESET}")
+        print(f"  A2A reachable:      {'yes' if a2a else 'no'}")
+        print(f"  OpenCode reachable: {'yes' if oc else 'no'}")
 
     if not a2a:
         print(f"\n{C.YELLOW}Warning: opencode-a2a is not reachable.{C.RESET}")

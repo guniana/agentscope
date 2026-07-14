@@ -5,10 +5,12 @@
 	"scripts": {
 		"dev:frontend": "pnpm --filter frontend dev",
 		"dev:backend": "pnpm --filter backend dev",
+		"dev:admin": "pnpm --filter backend_admin dev",
 		"dev": "concurrently \"pnpm dev:frontend\" \"pnpm dev:backend\"",
 		"build:frontend": "pnpm --filter frontend build",
 		"build:backend": "pnpm --filter backend build",
-		"build": "pnpm build:frontend && pnpm build:backend",
+		"build:admin": "pnpm --filter backend_admin build",
+		"build": "pnpm build:frontend && pnpm build:backend && pnpm build:admin",
 		"format": "prettier --write . && pnpm --filter frontend lint:fix",
 		"format:check": "prettier --check . && pnpm --filter frontend lint",
 		"prepare": "husky"
@@ -19,6 +21,9 @@
 			"cd frontend && pnpm eslint --fix"
 		],
 		"backend/**/*.{ts,js}": [
+			"prettier --write"
+		],
+		"backend_admin/**/*.{ts,tsx}": [
 			"prettier --write"
 		],
 		"*.{json,css,md,html,yaml,yml}": [

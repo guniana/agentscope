@@ -54,6 +54,48 @@ class RuntimeHealth:
 
 
 @dataclass
+class RuntimeInstance:
+    """A single runtime entry in the :class:`OpenCodeRuntimePool`.
+
+    Attributes:
+        id: Unique identifier (e.g. ``"rt-0"``).
+        port_offset: Offset added to base ports for this instance.
+        workspace_path: Workspace directory path for this runtime.
+        session_id: Currently bound session ID, or ``None`` if free.
+        last_activity: Monotonic timestamp of last activity.
+        state: Current lifecycle state.
+    """
+
+    id: str
+    port_offset: int = 0
+    workspace_path: str = ""
+    session_id: str | None = None
+    last_activity: float = 0.0
+    state: RuntimeState = RuntimeState.STOPPED
+
+
+@dataclass
+class PoolStats:
+    """Snapshot statistics for the runtime pool.
+
+    Attributes:
+        total: Total number of runtime slots configured.
+        running: Number of runtimes currently in RUNNING state.
+        idle: Number of running runtimes with no bound session.
+        busy: Number of running runtimes bound to a session.
+        stopped: Number of runtimes in STOPPED state.
+        unhealthy: Number of runtimes in UNHEALTHY state.
+    """
+
+    total: int = 0
+    running: int = 0
+    idle: int = 0
+    busy: int = 0
+    stopped: int = 0
+    unhealthy: int = 0
+
+
+@dataclass
 class A2ASSEEvent:
     """Parsed A2A SSE event from opencode-a2a.
 

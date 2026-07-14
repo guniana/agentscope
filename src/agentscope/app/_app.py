@@ -184,12 +184,15 @@ def create_app(
         opencode_config (`OpenCodeBridgeConfig | None`, optional):
             Configuration for the OpenCode A2A Bridge. When provided,
             the :class:`~agentscope.app._opencode.OpenCodeA2ABridge`
-            middleware is automatically added to the app, and an
+            middleware is automatically added to the app.  When
+            ``max_runtimes > 1``, an
+            :class:`~agentscope.app._opencode.OpenCodeRuntimePool` is
+            created and stored on ``app.state.opencode_pool``; otherwise
+            a single
             :class:`~agentscope.app._opencode.OpenCodeRuntimeManager`
-            is created, stored on ``app.state.opencode_runtime``, and
-            lifecycle-managed by the app lifespan (started on app
-            startup, recycled on shutdown).  ``None`` (default) disables
-            the OpenCode Bridge entirely.
+            is created and stored on ``app.state.opencode_runtime``.
+            Either is lifecycle-managed by the app lifespan.  ``None``
+            (default) disables the OpenCode Bridge entirely.
         title (`str`, defaults to ``"AgentScope"``):
             OpenAPI title shown in the docs UI.
         version (`str`, defaults to the package version):
@@ -254,30 +257,49 @@ def create_app(
         )
     app.state.custom_subagent_templates = {t.type: t for t in templates}
 
-    # OpenCode Bridge — create RuntimeManager and add middleware
+    # OpenCode Bridge — create RuntimeManager/Pool and add middleware
     if opencode_config is not None:
         from fastapi.middleware import Middleware
 
-        from ._opencode import OpenCodeA2ABridge, OpenCodeRuntimeManager
-
-        runtime_mgr = OpenCodeRuntimeManager(opencode_config)
-        app.state.opencode_runtime = runtime_mgr
-        app.state.opencode_config = opencode_config
-        if extra_middlewares is None:
-            extra_middlewares = []
-        # Insert at position 0 so that user-supplied middlewares (e.g.
-        # CORSMiddleware) are added AFTER the Bridge via add_middleware,
-        # making them the outermost layer.  This ensures CORS headers
-        # are present on all responses, including Bridge-handled routes.
-        extra_middlewares.insert(
-            0,
-            Middleware(
-                OpenCodeA2ABridge,
-                config=opencode_config,
-                message_bus=message_bus,
-                runtime_manager=runtime_mgr,
-            ),
+        from ._opencode import (
+            OpenCodeA2ABridge,
+            OpenCodeRuntimeManager,
+            OpenCodeRuntimePool,
         )
+
+        app.state.opencode_config = opencode_config
+        if opencode_config.max_runtimes > 1:
+            # Pool mode (L2-1)
+            runtime_pool = OpenCodeRuntimePool(opencode_config)
+            app.state.opencode_pool = runtime_pool
+            app.state.opencode_runtime = None
+            if extra_middlewares is None:
+                extra_middlewares = []
+            extra_middlewares.insert(
+                0,
+                Middleware(
+                    OpenCodeA2ABridge,
+                    config=opencode_config,
+                    message_bus=message_bus,
+                    runtime_pool=runtime_pool,
+                ),
+            )
+        else:
+            # Single-runtime mode (L1 backward compatible)
+            runtime_mgr = OpenCodeRuntimeManager(opencode_config)
+            app.state.opencode_runtime = runtime_mgr
+            app.state.opencode_pool = None
+            if extra_middlewares is None:
+                extra_middlewares = []
+            extra_middlewares.insert(
+                0,
+                Middleware(
+                    OpenCodeA2ABridge,
+                    config=opencode_config,
+                    message_bus=message_bus,
+                    runtime_manager=runtime_mgr,
+                ),
+            )
 
     # Built-in routers
     for router in (

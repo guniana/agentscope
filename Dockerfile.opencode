@@ -19,13 +19,18 @@ RUN apt-get update \
 
 WORKDIR /app
 
-# Install Python dependencies
+# Copy pyproject.toml, README, and source code
 COPY pyproject.toml /app/pyproject.toml
-RUN pip install --no-cache-dir -e ".[service,storage,rag]"
-
-# Copy application code
+COPY README.md /app/README.md
 COPY src/ /app/src/
 COPY run_server.py /app/run_server.py
+
+# Install Python dependencies (use Aliyun mirror for China network)
+RUN pip install --no-cache-dir \
+      -i https://mirrors.aliyun.com/pypi/simple/ \
+      --trusted-host mirrors.aliyun.com \
+      --timeout 300 \
+      -e ".[service,storage,rag]"
 
 # Create workspace and log directories
 RUN mkdir -p /app/workspaces/opencode /app/logs/opencode-audit

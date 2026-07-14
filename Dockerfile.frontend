@@ -1,0 +1,25 @@
+# Dockerfile for Frontend service (nginx + pre-built SPAs)
+#
+# Prerequisites: build SPAs locally first:
+#   cd examples/web_ui && pnpm install && pnpm build:frontend && pnpm build:admin
+#
+# Build:
+#   docker build -f Dockerfile.frontend -t agentscope-frontend .
+
+FROM nginx:latest
+
+# Remove default nginx config
+RUN rm /etc/nginx/conf.d/default.conf
+
+# Copy nginx configs
+COPY docker/frontend/nginx.conf /etc/nginx/conf.d/default.conf
+
+# Copy pre-built frontend SPA (served at /)
+COPY examples/web_ui/frontend/dist /app/frontend_dist
+
+# Copy pre-built admin panel SPA (served at / by admin service)
+COPY examples/web_ui/backend_admin/dist /app/admin_panel
+
+EXPOSE 80
+
+CMD ["nginx", "-g", "daemon off;"]

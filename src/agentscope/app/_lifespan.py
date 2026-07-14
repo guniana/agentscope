@@ -86,37 +86,76 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
         # ---------------- OpenCode Bridge runtime ----------------
         # If create_app() was called with opencode_config, a
-        # RuntimeManager was created and stored on app.state.  Start it
-        # here (after the message bus is ready) and ensure it is
-        # recycled on shutdown — pushed onto the stack so it unwinds
-        # before the message bus closes.
+        # RuntimeManager (L1) or RuntimePool (L2) was created and stored
+        # on app.state.  Start it here (after the message bus is ready)
+        # and ensure it is recycled on shutdown.
         #
         # We also create a dedicated Bridge instance for ChatService to
         # use directly (the middleware stack creates its own instance
         # for HTTP /opencode/ routes).  Both share the same config,
-        # message_bus, and runtime_manager.
+        # message_bus, and runtime_manager/pool.
         opencode_bridge = None
         opencode_runtime = getattr(app.state, "opencode_runtime", None)
-        if opencode_runtime is not None:
+        opencode_pool = getattr(app.state, "opencode_pool", None)
+        if opencode_pool is not None or opencode_runtime is not None:
             opencode_config = app.state.opencode_config
-            if opencode_config.auto_start_runtime:
-                try:
-                    await opencode_runtime.acquire()
-                except Exception:
-                    logger.exception(
-                        "Failed to start OpenCode runtime during lifespan "
-                        "startup — Bridge will retry lazily on first request",
-                    )
-            stack.push_async_callback(opencode_runtime.recycle)
 
-            from ._opencode import OpenCodeA2ABridge
+            # Context injector (L2-5)
+            opencode_context_injector = None
+            if opencode_config.enable_context_injection:
+                from ._opencode import OpenCodeContextInjector
 
-            opencode_bridge = OpenCodeA2ABridge(
-                app=None,
-                config=opencode_config,
-                message_bus=message_bus,
-                runtime_manager=opencode_runtime,
-            )
+                opencode_context_injector = OpenCodeContextInjector(
+                    storage=storage,
+                    knowledge_base_manager=knowledge_base_manager,
+                    max_history_messages=opencode_config.context_max_history_messages,
+                    rag_top_k=opencode_config.context_rag_top_k,
+                    rag_score_threshold=opencode_config.context_rag_score_threshold,
+                )
+
+            if opencode_pool is not None:
+                # Pool mode (L2-1)
+                if opencode_config.auto_start_runtime:
+                    try:
+                        await opencode_pool.startup()
+                    except Exception:
+                        logger.exception(
+                            "Failed to start OpenCode runtime pool during "
+                            "lifespan startup — Bridge will retry lazily",
+                        )
+                stack.push_async_callback(opencode_pool.shutdown)
+
+                from ._opencode import OpenCodeA2ABridge
+
+                opencode_bridge = OpenCodeA2ABridge(
+                    app=None,
+                    config=opencode_config,
+                    message_bus=message_bus,
+                    runtime_pool=opencode_pool,
+                    context_injector=opencode_context_injector,
+                )
+            else:
+                # Single-runtime mode (L1)
+                if opencode_config.auto_start_runtime:
+                    try:
+                        await opencode_runtime.acquire()
+                    except Exception:
+                        logger.exception(
+                            "Failed to start OpenCode runtime during lifespan "
+                            "startup — Bridge will retry lazily on first request",
+                        )
+                stack.push_async_callback(opencode_runtime.recycle)
+
+                from ._opencode import OpenCodeA2ABridge
+
+                opencode_bridge = OpenCodeA2ABridge(
+                    app=None,
+                    config=opencode_config,
+                    message_bus=message_bus,
+                    runtime_manager=opencode_runtime,
+                    context_injector=opencode_context_injector,
+                )
+
             await opencode_bridge.startup()
             stack.push_async_callback(opencode_bridge.shutdown)
             app.state.opencode_bridge = opencode_bridge

@@ -1,4 +1,4 @@
-import { client, getBaseUrl, getUserId, ApiError } from './client';
+import { client, getBaseUrl, getToken, getUserId, ApiError } from './client';
 
 export interface WorkspaceFile {
 	path: string;
@@ -43,9 +43,12 @@ export const opencodeApi = {
 			`/opencode/workspace/${sessionId}/download/${filePath}`,
 			getBaseUrl(),
 		);
-		const res = await fetch(url.toString(), {
-			headers: { 'X-User-ID': getUserId() },
-		});
+		const headers: Record<string, string> = {};
+		const token = getToken();
+		if (token) headers['Authorization'] = `Bearer ${token}`;
+		const userId = getUserId();
+		if (userId) headers['X-User-ID'] = userId;
+		const res = await fetch(url.toString(), { headers });
 		if (!res.ok) {
 			const text = await res.text();
 			let detail = text || res.statusText;

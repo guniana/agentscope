@@ -46,44 +46,45 @@ class ArtifactManager:
         self,
         session_id: str,
         *,
+        user_id: str = "",
         relative: bool = True,
     ) -> list[dict]:
         """List all files in a session's workspace.
 
-        If the session-specific subdirectory is empty, falls back to
-        listing from the workspace root (opencode-a2a uses a shared
-        workspace root, not per-session subdirectories).
+        When ``user_id`` is provided, files are listed from the
+        per-user workspace directory (``users/{user_id}/``), ensuring
+        isolation between users.  When ``user_id`` is empty, falls
+        back to the session-specific directory for backward
+        compatibility.
 
         Args:
             session_id: AgentScope session ID.
+            user_id: Optional user ID for per-user workspace isolation.
             relative: If True, return paths relative to the workspace root.
 
         Returns:
             List of file info dicts with ``path``, ``size``, and
             ``is_dir`` keys.
         """
-        workspace_path = self._binder.resolve(session_id)
-        files = self._binder.list_files(workspace_path, relative=relative)
-        if files:
-            return files
-        # Fallback: list from the workspace root directly
-        # (opencode-a2a stores files in the shared root, not per-session)
-        return self._binder.list_files(str(self._binder.root), relative=relative)
+        workspace_path = self._binder.resolve(session_id, user_id=user_id)
+        return self._binder.list_files(workspace_path, relative=relative)
 
     def read_file(
         self,
         session_id: str,
         file_path: str,
+        *,
+        user_id: str = "",
     ) -> tuple[bytes, str, str]:
         """Read a file from the session workspace.
 
-        If the file is not found in the session-specific subdirectory,
-        falls back to the workspace root (opencode-a2a uses a shared
-        workspace root).
+        When ``user_id`` is provided, the file is read from the
+        per-user workspace directory (``users/{user_id}/``).
 
         Args:
             session_id: AgentScope session ID.
             file_path: Relative path to the file within the workspace.
+            user_id: Optional user ID for per-user workspace isolation.
 
         Returns:
             Tuple of ``(content_bytes, media_type, filename)``.
@@ -94,13 +95,7 @@ class ArtifactManager:
             IsADirectoryError: If the path points to a directory.
         """
         content, media_type, filename = self._read_file_from(
-            self._binder.resolve(session_id), file_path,
-        )
-        if content is not None:
-            return content, media_type, filename
-        # Fallback: try from the workspace root
-        content, media_type, filename = self._read_file_from(
-            str(self._binder.root), file_path,
+            self._binder.resolve(session_id, user_id=user_id), file_path,
         )
         if content is not None:
             return content, media_type, filename
@@ -137,15 +132,18 @@ class ArtifactManager:
         self,
         session_id: str,
         file_path: str,
+        *,
+        user_id: str = "",
     ) -> dict:
         """Get metadata for a single file.
 
-        If the file is not found in the session-specific subdirectory,
-        falls back to the workspace root.
+        When ``user_id`` is provided, the file is looked up in the
+        per-user workspace directory (``users/{user_id}/``).
 
         Args:
             session_id: AgentScope session ID.
             file_path: Relative path to the file within the workspace.
+            user_id: Optional user ID for per-user workspace isolation.
 
         Returns:
             Dict with ``path``, ``size``, ``is_dir``, ``media_type`` keys.
@@ -155,13 +153,7 @@ class ArtifactManager:
             ValueError: If the path escapes the workspace boundary.
         """
         info = self._file_info_from(
-            self._binder.resolve(session_id), file_path,
-        )
-        if info is not None:
-            return info
-        # Fallback: try from the workspace root
-        info = self._file_info_from(
-            str(self._binder.root), file_path,
+            self._binder.resolve(session_id, user_id=user_id), file_path,
         )
         if info is not None:
             return info
@@ -192,10 +184,11 @@ class ArtifactManager:
             "media_type": media_type or "application/octet-stream",
         }
 
-    def cleanup(self, session_id: str) -> None:
+    def cleanup(self, session_id: str, *, user_id: str = "") -> None:
         """Remove the workspace directory for a session.
 
         Args:
             session_id: AgentScope session ID.
+            user_id: Optional user ID for per-user workspace isolation.
         """
-        self._binder.cleanup(session_id)
+        self._binder.cleanup(session_id, user_id=user_id)

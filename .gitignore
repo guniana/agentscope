@@ -181,3 +181,15 @@ opencode_serve_log.txt
 opencode-a2a.db
 opencode-a2a.db-shm
 opencode-a2a.db-wal
+
+# Build logs and output captures
+docker_logs.txt
+build_output*.txt
+build_stderr.txt
+build_stdout.txt
+install_err.txt
+install_out.txt
+admin_build_*.txt
+
+# Test generated data
+scripts/test_ws_results.json

@@ -238,3 +238,78 @@ class MessageBusKeys:
         subscriber happens to be offline.
         """
         return cls._INDEX_TASKS_SIGNAL
+
+    # ------------------------------------------------------------------
+    # OpenCode workspace lock (L2-2)
+    # ------------------------------------------------------------------
+
+    _WS_LOCK = "agentscope:opencode:ws_lock:{ws_hash}"
+
+    WS_LOCK_TTL_SECS = 600
+    """Default lock lease for a workspace write lock (10 minutes)."""
+
+    @classmethod
+    def workspace_lock(cls, workspace_path: str) -> str:
+        """Per-workspace distributed-lock key.
+
+        Args:
+            workspace_path (`str`): Absolute or normalised workspace
+                directory path.  The path is hashed (SHA-256, first 16
+                hex chars) so arbitrary-length paths produce a fixed-
+                length key.
+
+        Returns:
+            `str`: The lock key.
+        """
+        import hashlib
+        ws_hash = hashlib.sha256(workspace_path.encode()).hexdigest()[:16]
+        return cls._WS_LOCK.format(ws_hash=ws_hash)
+
+    # ------------------------------------------------------------------
+    # OpenCode task registry (L2-2)
+    # ------------------------------------------------------------------
+
+    _OC_TASKS = "agentscope:opencode:tasks"
+
+    OC_TASKS_TTL_SECS = 3600
+    """Fallback TTL for the OpenCode task registry (1 hour)."""
+
+    @classmethod
+    def opencode_tasks(cls) -> str:
+        """Registry namespace for OpenCode task state records."""
+        return cls._OC_TASKS
+
+    # ------------------------------------------------------------------
+    # OpenCode raw A2A events (L2-3)
+    # ------------------------------------------------------------------
+
+    _OC_RAW_EVENTS = "agentscope:opencode:raw_events:{sid}"
+
+    @classmethod
+    def opencode_raw_events(cls, session_id: str) -> str:
+        """Per-session raw A2A SSE event replay log key.
+
+        Stores the raw JSON-RPC SSE events received from opencode-a2a,
+        separate from the mapped AgentEvents in
+        :meth:`session_events`.  Used for debugging, audit, and
+        SSE resume.
+        """
+        return cls._OC_RAW_EVENTS.format(sid=session_id)
+
+    # ------------------------------------------------------------------
+    # OpenCode permission decisions (L2-4)
+    # ------------------------------------------------------------------
+
+    _OC_DECISIONS = "agentscope:opencode:decisions:{sid}"
+
+    OC_DECISIONS_MAX_LEN = 500
+    """Replay log length cap for permission decisions per session."""
+
+    @classmethod
+    def opencode_decisions(cls, session_id: str) -> str:
+        """Per-session permission decision replay log key.
+
+        Stores :class:`PermissionResult` records for querying via the
+        admin API and for audit trail.
+        """
+        return cls._OC_DECISIONS.format(sid=session_id)

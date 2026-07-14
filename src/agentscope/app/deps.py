@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """Shared FastAPI dependencies for the agentscope app."""
+import os
+
 from fastapi import Header, HTTPException, Request, status
 
 from .workspace_manager import WorkspaceManagerBase
@@ -18,28 +20,57 @@ from ..rag import ParserBase
 
 
 async def get_current_user_id(
+    authorization: str = Header(
+        default="",
+        description="Bearer JWT token for user authentication. "
+        "Format: 'Bearer <token>'. When AUTH_LEGACY_MODE=true, "
+        "X-User-ID header is also accepted for backward compatibility.",
+    ),
     x_user_id: str = Header(
-        description="Caller's user ID. "
-        "Temporary header-based identity; will be replaced by JWT auth.",
+        default="",
+        description="Caller's user ID (legacy mode only, "
+        "requires AUTH_LEGACY_MODE=true).",
     ),
 ) -> str:
-    """Return the caller's user ID from the ``X-User-ID`` request header.
+    """Return the caller's user ID from a verified JWT token.
+
+    Priority:
+        1. ``Authorization: Bearer <token>`` — verify JWT, return ``sub``
+        2. ``X-User-ID`` header — only when ``AUTH_LEGACY_MODE=true``
+           (development backward compatibility)
 
     Args:
-        x_user_id (`str`): Value of the ``X-User-ID`` header.
+        authorization (`str`): Value of the ``Authorization`` header.
+        x_user_id (`str`): Value of the ``X-User-ID`` header (legacy).
 
     Returns:
         `str`: The authenticated user ID.
 
     Raises:
-        `HTTPException`: 401 if the header is missing or empty.
+        `HTTPException`: 401 if authentication fails.
     """
-    if not x_user_id:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="X-User-ID header is required.",
-        )
-    return x_user_id
+    # --- Priority 1: JWT Bearer token ---
+    if authorization.startswith("Bearer "):
+        token = authorization[7:]
+        try:
+            from ._opencode._user_auth import get_user_token_manager
+
+            payload = get_user_token_manager().verify(token)
+            if payload is not None:
+                return payload.get("sub", "")
+        except Exception:  # noqa: BLE001
+            pass
+
+    # --- Priority 2: Legacy X-User-ID header (dev mode only) ---
+    if os.environ.get("AUTH_LEGACY_MODE", "false").lower() == "true":
+        if x_user_id:
+            return x_user_id
+
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Authentication required. Provide a valid Bearer token "
+        "in the Authorization header.",
+    )
 
 
 async def get_storage(request: Request) -> StorageBase:

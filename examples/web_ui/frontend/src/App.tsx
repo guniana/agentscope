@@ -7,6 +7,7 @@ import { RouteError } from '@/components/error/RouteError';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { buildChatTour } from '@/components/tour/chatTourSteps';
 import { TourCard } from '@/components/tour/TourCard';
+import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { UploadProvider } from '@/context/UploadContext';
 import { useTranslation } from '@/i18n/useI18n';
 import { ChatPage } from '@/pages/chat';
@@ -55,12 +56,13 @@ const router = createBrowserRouter([
 	{ path: '/setup', element: <SetupPageRoute />, errorElement: <RouteError /> },
 ]);
 
-function App() {
+function AppInner() {
 	const { t } = useTranslation();
+	const { isAuthenticated } = useAuth();
 	const [setupComplete, setSetupComplete] = useState(() => !!localStorage.getItem('server_url'));
 	const tours = useMemo(() => [buildChatTour(t)], [t]);
 
-	if (!setupComplete) {
+	if (!isAuthenticated || !setupComplete) {
 		return <SetupPage onComplete={() => setSetupComplete(true)} />;
 	}
 
@@ -78,6 +80,14 @@ function App() {
 				<Toaster richColors position="top-right" />
 			</Onborda>
 		</OnbordaProvider>
+	);
+}
+
+function App() {
+	return (
+		<AuthProvider>
+			<AppInner />
+		</AuthProvider>
 	);
 }
 

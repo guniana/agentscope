@@ -2,16 +2,23 @@ import {
 	BotMessageSquare,
 	Calendars,
 	Compass,
+	CircleUser,
 	KeyRound,
 	Languages,
 	LibraryBig,
-	Settings,
+	LogOut,
+	ShieldCheck,
 } from 'lucide-react';
 import { useOnborda } from 'onborda';
 import { useNavigate, useLocation } from 'react-router-dom';
 
 import AgentScope from '@/assets/images/agentscope.svg?react';
 import { CHAT_TOUR_NAME } from '@/components/tour/chatTourSteps';
+import {
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+} from '@/components/ui/popover';
 import {
 	Sidebar,
 	SidebarContent,
@@ -23,6 +30,7 @@ import {
 	SidebarMenuButton,
 	SidebarMenuItem,
 } from '@/components/ui/sidebar';
+import { useAuth } from '@/context/AuthContext';
 import i18n from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
 
@@ -31,6 +39,12 @@ export function AppSidebar() {
 	const location = useLocation();
 	const { t } = useTranslation();
 	const { startOnborda } = useOnborda();
+	const { user, logout } = useAuth();
+
+	const handleLogout = () => {
+		logout();
+		navigate('/setup');
+	};
 
 	const handleStartTour = () => {
 		if (!location.pathname.startsWith('/chat')) {
@@ -105,7 +119,21 @@ export function AppSidebar() {
 									onClick={() => navigate('/knowledge')}
 									className="px-2"
 								>
-									<LibraryBig />
+								<LibraryBig />
+							</SidebarMenuButton>
+							</SidebarMenuItem>
+							<SidebarMenuItem>
+								<SidebarMenuButton
+									tooltip={{ children: t('common.admin'), hidden: false }}
+									onClick={() =>
+									window.open(
+										`http://${window.location.hostname}:5174/`,
+										'_blank',
+									)
+								}
+									className="px-2"
+								>
+									<ShieldCheck />
 								</SidebarMenuButton>
 							</SidebarMenuItem>
 						</SidebarMenu>
@@ -138,13 +166,70 @@ export function AppSidebar() {
 						</SidebarMenuButton>
 					</SidebarMenuItem>
 					<SidebarMenuItem>
+						<Popover>
+							<PopoverTrigger asChild>
+								<SidebarMenuButton
+									tooltip={{ children: t('common.userProfile'), hidden: false }}
+									className="px-2"
+								>
+									<CircleUser />
+								</SidebarMenuButton>
+							</PopoverTrigger>
+							<PopoverContent side="right" className="w-64 p-3">
+								{user ? (
+									<div className="flex flex-col gap-3">
+										<div className="flex items-center gap-3">
+											<div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+												<CircleUser className="size-5" />
+											</div>
+											<div className="flex min-w-0 flex-col">
+												<span className="truncate text-sm font-medium">
+													{user.display_name || user.username}
+												</span>
+												<span className="truncate text-xs text-muted-foreground">
+													@{user.username}
+												</span>
+											</div>
+										</div>
+										<div className="flex items-center justify-between border-t pt-2">
+											<span className="text-xs text-muted-foreground">
+												{t('common.role')}
+											</span>
+											<span className="rounded-md bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+												{user.role}
+											</span>
+										</div>
+										<button
+											onClick={handleLogout}
+											className="flex items-center justify-center gap-2 rounded-md bg-destructive/10 px-3 py-1.5 text-sm text-destructive transition-colors hover:bg-destructive/20"
+										>
+											<LogOut className="size-4" />
+											{t('common.logout')}
+										</button>
+									</div>
+								) : (
+									<div className="flex flex-col items-center gap-2 py-2">
+										<span className="text-sm text-muted-foreground">
+											{t('common.notLoggedIn')}
+										</span>
+										<button
+											onClick={() => navigate('/setup')}
+											className="flex items-center justify-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground transition-colors hover:bg-primary/90"
+										>
+											{t('setup.submit')}
+										</button>
+									</div>
+								)}
+							</PopoverContent>
+						</Popover>
+					</SidebarMenuItem>
+					<SidebarMenuItem>
 						<SidebarMenuButton
-							tooltip={{ children: t('common.settings'), hidden: false }}
-							isActive={location.pathname === '/setup'}
-							onClick={() => navigate('/setup')}
+							tooltip={{ children: t('common.logout'), hidden: false }}
+							onClick={handleLogout}
 							className="px-2"
 						>
-							<Settings />
+							<LogOut />
 						</SidebarMenuButton>
 					</SidebarMenuItem>
 				</SidebarMenu>
